@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartKart Admin | Inventory</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #f8fafc;
+            --panel: #ffffff;
+            --accent: #0ea5e9;
+            --danger: #ef4444;
+            --text: #1e293b;
+            --text-dim: #64748b;
+            --border: #e2e8f0;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Sidebar - Live Scanner */
+        .scanner-panel {
+            width: 380px;
+            background: var(--panel);
+            padding: 2.5rem;
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            box-shadow: 4px 0 24px rgba(0, 0, 0, 0.05);
+            z-index: 10;
+        }
+
+        /* Content Area */
+        .inventory-panel {
+            flex: 1;
+            padding: 3rem;
+            overflow-y: auto;
+        }
+
+        .header-ui { margin-bottom: 2rem; }
+        .header-ui h1 { 
+            font-size: 1.8rem; 
+            margin: 0; 
+            font-weight: 800; 
+            background: linear-gradient(to right, var(--text), var(--accent));
+            -webkit-background-clip: text;
+            background-clip: text; /* Standard property for compatibility */
+            -webkit-text-fill-color: transparent;
+        }
+
+        .card {
+            background: #ffffff;
+            border: 1px solid var(--border);
+            padding: 1.5rem;
+            border-radius: 20px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+            margin-bottom: 1.5rem;
+        }
+
+        .tag-status { 
+            color: var(--accent); 
+            font-family: monospace; 
+            font-size: 1.2rem; 
+            display: block; 
+            margin: 12px 0; 
+            font-weight: 700;
+        }
+        
+        label {
+            display: block;
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            margin-bottom: 6px;
+        }
+
+        input {
+            width: 100%;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            padding: 14px;
+            border-radius: 12px;
+            color: var(--text);
+            margin-bottom: 20px;
+            outline: none;
+            transition: all 0.2s;
+            box-sizing: border-box;
+        }
+
+        input:focus { 
+            border-color: var(--accent); 
+            box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.1); 
+        }
+
+        /* Inventory Table */
+        table { width: 100%; border-collapse: collapse; background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.02); }
+        th { text-align: left; color: var(--text-dim); font-size: 0.8rem; text-transform: uppercase; padding: 18px; border-bottom: 1px solid var(--border); background: #f1f5f9; }
+        td { padding: 18px; border-bottom: 1px solid var(--border); font-size: 0.95rem; }
+
+        .btn-add { background: var(--accent); color: white; border: none; padding: 16px; width: 100%; border-radius: 12px; font-weight: 700; cursor: pointer; transition: 0.2s; }
+        .btn-add:hover { background: #0284c7; transform: translateY(-1px); }
+
+        .delete-icon { color: var(--danger); cursor: pointer; font-weight: 600; padding: 6px 12px; border-radius: 8px; transition: 0.2s; font-size: 0.85rem; border: 1px solid transparent; }
+        .delete-icon:hover { background: rgba(239, 68, 68, 0.1); border-color: var(--danger); }
+
+        .pulse { animation: pulse-opacity 2s infinite; }
+        @keyframes pulse-opacity { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<div class="scanner-panel">
+    <div class="header-ui">
+        <h1>SmartKart</h1>
+        <p style="color: var(--text-dim)">Admin Console v1.0</p>
+    </div>
+
+    <div class="card">
+        <label>Status: Hardware Link</label>
+        <span id="tag-display" class="tag-status pulse">Waiting for scan...</span>
+        
+        <label>Product Name</label>
+        <input type="text" id="p-name" placeholder="Item Name">
+
+        <label>Price (₹)</label>
+        <input type="number" id="p-price" placeholder="0.00">
+
+        <button class="btn-add" onclick="saveProduct()">Register to Inventory</button>
+    </div>
+</div>
+
+<div class="inventory-panel">
+    <div class="header-ui">
+        <h2 style="margin:0; font-weight: 700;">Live Inventory</h2>
+        <p style="color: var(--text-dim)">Real-time database of registered RFID tags</p>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>RFID Unique ID</th>
+                <th>Product Label</th>
+                <th>Unit Price</th>
+                <th>Management</th>
+            </tr>
+        </thead>
+        <tbody id="inventory-list">
+            <!-- Data loaded via Supabase -->
+        </tbody>
+    </table>
+</div>
+
+<script>
+    const _supabase = supabase.createClient('https://ytslxettblrxwkgzgnkj.supabase.co', 'sb_publishable_XZlTcoeaQ60xbA4hI3V_eA_cn748ULi');
+
+    // Initial Fetch
+    fetchInventory();
+
+    // Real-time Sync
+    _supabase
+        .channel('admin_sync')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'rfid_inventory' }, payload => {
+            document.getElementById('tag-display').innerText = payload.new.rfid_tag;
+            document.getElementById('tag-display').classList.remove('pulse');
+            document.getElementById('p-name').focus();
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
+            fetchInventory();
+        })
+        .subscribe();
+
+    async function fetchInventory() {
+        const { data, error } = await _supabase.from('products').select('*').order('name');
+        if (data) {
+            const list = document.getElementById('inventory-list');
+            list.innerHTML = data.map(item => `
+                <tr>
+                    <td style="font-family: monospace; color: var(--accent); font-weight: 600;">${item.rfid_tag}</td>
+                    <td style="font-weight: 600;">${item.name}</td>
+                    <td>₹${item.price}</td>
+                    <td><span class="delete-icon" onclick="deleteProduct('${item.rfid_tag}')">Remove</span></td>
+                </tr>
+            `).join('');
+        }
+    }
+
+    async function saveProduct() {
+        const tag = document.getElementById('tag-display').innerText;
+        const name = document.getElementById('p-name').value;
+        const price = document.getElementById('p-price').value;
+
+        if (tag === "Waiting for scan..." || !name || !price) {
+            alert("Error: Incomplete scan or missing data.");
+            return;
+        }
+
+        const { error } = await _supabase
+            .from('products')
+            .insert([{ rfid_tag: tag, name: name, price: parseFloat(price) }]);
+
+        if (error) {
+            alert("Database Error: " + error.message);
+        } else {
+            document.getElementById('p-name').value = '';
+            document.getElementById('p-price').value = '';
+            document.getElementById('tag-display').innerText = "Waiting for scan...";
+            document.getElementById('tag-display').classList.add('pulse');
+        }
+    }
+
+    async function deleteProduct(tag) {
+        if(confirm("Permanently delete this product from database?")) {
+            await _supabase.from('products').delete().eq('rfid_tag', tag);
+        }
+    }
+</script>
+
+</body>
+</html>
